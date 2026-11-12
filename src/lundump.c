@@ -117,6 +117,18 @@ static void LoadCode (LoadState *S, Proto *f) {
 #else // BYTECODE_IN_FLASH = TRUE
   // custom flash loader where code stays in flash and store a pointer
   int n = LoadInt(S);
+#if defined(BYTECODE_FLASH_START) && defined(BYTECODE_FLASH_END)
+  // only a chunk that really is in flash can be pointed at. one made at runtime
+  // (string.dump, then load) sits in a collectable string, so it is copied as usual
+  if((size_t)S->Z->p <  (size_t)(BYTECODE_FLASH_START)
+  || (size_t)S->Z->p >= (size_t)(BYTECODE_FLASH_END)){
+    f->code = luaM_newvector(S->L, n, Instruction);
+    f->sizecode = n;
+    LoadVector(S, f->code, n);
+    f->flash = 0;
+    return;
+  }
+#endif
   if(!n){
     f->code = NULL;
     f->flash = 0;
