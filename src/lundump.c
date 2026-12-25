@@ -29,10 +29,14 @@
 #endif
 
 
+/* LUAC_FORMAT, with the line tables packed by Atrium's tools/pack_lines.lua */
+#define LUAC_FORMAT_PACKED	1
+
 typedef struct {
   lua_State *L;
   ZIO *Z;
   const char *name;
+  int packed;  /* line tables are packed */
 } LoadState;
 
 
@@ -206,12 +210,47 @@ static void LoadUpvalues (LoadState *S, Proto *f) {
 }
 
 
+/*
+** Like the code, a packed line table stays where it is in flash; luaG_funcline
+** reads it there. It is checked here to cover the code, so that reading it
+** cannot run off its end. 'sizelineinfo' stays 0, as it takes no heap. The RAM
+** build cannot keep a pointer into the chunk, so it drops the lines.
+*/
+static void LoadPackedLines (LoadState *S, Proto *f, int n) {
+#ifdef BYTECODE_IN_FLASH
+  const lu_byte *p = (const lu_byte *)S->Z->p;
+  size_t i, covered = 0;
+  if (n < 0)
+    error(S, "corrupted");
+  if (S->Z->n < (size_t)n)
+    error(S, "truncated");
+  for (i = 0; i < (size_t)n; i++)
+    covered += p[i] & 7;
+  if (f->sizecode < 0 || covered != (size_t)f->sizecode)
+    error(S, "corrupted");
+  f->lineinfo = (int *)(void *)S->Z->p;
+  f->flash |= FLASH_LINES;
+  S->Z->p += n;
+  S->Z->n -= (size_t)n;
+#else
+  (void)f;
+  if (n < 0)
+    error(S, "corrupted");
+  while (n-- > 0) LoadByte(S);
+#endif
+}
+
+
 static void LoadDebug (LoadState *S, Proto *f) {
   int i, n;
   n = LoadInt(S);
-  f->lineinfo = luaM_newvector(S->L, n, int);
-  f->sizelineinfo = n;
-  LoadVector(S, f->lineinfo, n);
+  if (S->packed && n)
+    LoadPackedLines(S, f, n);
+  else {
+    f->lineinfo = luaM_newvector(S->L, n, int);
+    f->sizelineinfo = n;
+    LoadVector(S, f->lineinfo, n);
+  }
   n = LoadInt(S);
   f->locvars = luaM_newvector(S->L, n, LocVar);
   f->sizelocvars = n;
@@ -266,7 +305,8 @@ static void checkHeader (LoadState *S) {
   checkliteral(S, LUA_SIGNATURE + 1, "not a");  /* 1st char already checked */
   if (LoadByte(S) != LUAC_VERSION)
     error(S, "version mismatch in");
-  if (LoadByte(S) != LUAC_FORMAT)
+  S->packed = LoadByte(S);
+  if (S->packed != LUAC_FORMAT && S->packed != LUAC_FORMAT_PACKED)
     error(S, "format mismatch in");
   checkliteral(S, LUAC_DATA, "corrupted");
   checksize(S, int);
