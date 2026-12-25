@@ -401,6 +401,9 @@ typedef struct LocVar {
 } LocVar;
 
 
+// Proto.flash bit: 'lineinfo' points at a packed line table in flash (see luaG_funcline)
+#define FLASH_LINES	2
+
 /*
 ** Function Prototypes
 */
@@ -410,7 +413,7 @@ typedef struct Proto {
   lu_byte is_vararg;
   lu_byte maxstacksize;  /* number of registers needed by this function */
 
-  lu_byte flash;  // 1 = instructions live in flash
+  lu_byte flash;  // 1 = instructions live in flash, | FLASH_LINES
 
   int sizeupvalues;  /* size of 'upvalues' */
   int sizek;  /* size of 'k' */

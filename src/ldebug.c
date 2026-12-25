@@ -42,6 +42,28 @@ static const char *funcnamefromcode (lua_State *L, CallInfo *ci,
                                     const char **name);
 
 
+/*
+** Line of instruction 'pc', or -1 without line information.
+** A packed table (FLASH_LINES) is one byte per step: the top 5 bits are how
+** far to move the line, plus 11, and the low 3 bits how many instructions are
+** then on that line. The line starts at 'linedefined'. A move or a run that
+** does not fit takes several steps, with a count or a move of 0.
+*/
+int luaG_funcline (const Proto *f, int pc) {
+  if (!f->lineinfo || pc < 0 || pc >= f->sizecode) return -1;
+  if (f->flash & FLASH_LINES) {
+    const lu_byte *step = cast(const lu_byte *, f->lineinfo);
+    int line = f->linedefined;
+    for (;; step++) {
+      line += (*step >> 3) - 11;
+      pc -= *step & 7;
+      if (pc < 0) return line;
+    }
+  }
+  return f->lineinfo[pc];
+}
+
+
 static int currentpc (CallInfo *ci) {
   lua_assert(isLua(ci));
   return pcRel(ci->u.l.savedpc, ci_func(ci)->p);
